@@ -1,7 +1,7 @@
 package queue
 
 type Job struct {
-    ID      string
-    Type    string
-    Payload []byte
+	ID      string
+	Type    string
+	Payload []byte
 }

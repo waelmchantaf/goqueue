@@ -1,6 +1,9 @@
 package queue
 
+import "sync"
+
 type Queue struct {
+	mu   sync.Mutex
 	jobs []Job
 }
 
@@ -9,10 +12,16 @@ func New() *Queue {
 }
 
 func (q *Queue) Enqueue(job Job) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
 	q.jobs = append(q.jobs, job)
 }
 
 func (q *Queue) Dequeue() (Job, bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
 	if len(q.jobs) == 0 {
 		return Job{}, false
 	}
@@ -23,6 +32,9 @@ func (q *Queue) Dequeue() (Job, bool) {
 }
 
 func (q *Queue) Peek() (Job, bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
 	if len(q.jobs) == 0 {
 		return Job{}, false
 	}
@@ -30,5 +42,8 @@ func (q *Queue) Peek() (Job, bool) {
 }
 
 func (q *Queue) Len() int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
 	return len(q.jobs)
 }

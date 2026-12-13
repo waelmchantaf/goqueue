@@ -2,6 +2,8 @@ package queue
 
 import (
 	"bytes"
+	"strconv"
+	"sync"
 	"testing"
 )
 
@@ -159,4 +161,131 @@ func TestInterleavedOperations(t *testing.T) {
 		t.Fatal("expected to peek a job, but got none")
 	}
 	assertJobEqual(t, job3, peekedJob)
+}
+
+func TestConcurrentEnqueue(t *testing.T) {
+	q := New()
+
+	const count = 1000
+
+	var wg sync.WaitGroup
+
+	for i := 0; i < count; i++ {
+		wg.Go(func() {
+			q.Enqueue(Job{ID: "test"})
+		})
+	}
+
+	wg.Wait()
+
+	if q.Len() != count {
+		t.Fatalf("expected length %d, got %d", count, q.Len())
+	}
+}
+
+func TestConcurrentDequeue(t *testing.T) {
+	q := New()
+	const count = 1000
+
+	for i := 0; i < count; i++ {
+		q.Enqueue(Job{ID: strconv.Itoa(i)})
+	}
+
+	results := make([]Job, count)
+	successes := make([]bool, count)
+
+	var wg sync.WaitGroup
+
+	for i := 0; i < count; i++ {
+		wg.Go(func() {
+			results[i], successes[i] = q.Dequeue()
+		})
+	}
+
+	wg.Wait()
+
+	seen := make(map[string]bool)
+	for i := 0; i < count; i++ {
+		if !successes[i] {
+			t.Fatalf("dequeue operation %d failed", i)
+		}
+		seen[results[i].ID] = true
+	}
+
+	for i := 0; i < count; i++ {
+		if !seen[strconv.Itoa(i)] {
+			t.Fatalf("expected to see job with ID %d, but did not", i)
+		}
+	}
+
+	if q.Len() != 0 {
+		t.Fatalf("expected length 0 after all dequeues, got %d", q.Len())
+	}
+}
+
+func TestConcurrentProducersAndConsumers(t *testing.T) {
+	q := New()
+	const count = 1000
+
+	// Preload the queue.
+	for i := 0; i < count; i++ {
+		q.Enqueue(Job{ID: strconv.Itoa(i)})
+	}
+
+	results := make([]Job, count)
+	successes := make([]bool, count)
+
+	var wg sync.WaitGroup
+
+	for i := 0; i < count; i++ {
+		// Producer
+		wg.Go(func() {
+			q.Enqueue(Job{ID: strconv.Itoa(count + i)})
+		})
+
+		// Consumer
+		wg.Go(func() {
+			results[i], successes[i] = q.Dequeue()
+		})
+	}
+
+	wg.Wait()
+
+	seen := make(map[string]bool)
+	for i := 0; i < count; i++ {
+		if !successes[i] {
+			t.Fatalf("dequeue operation %d failed", i)
+		}
+
+		seen[results[i].ID] = true
+	}
+
+	for i := 0; i < count; i++ {
+		if !seen[strconv.Itoa(i)] {
+			t.Fatalf("expected to see job with ID %d, but did not", i)
+		}
+	}
+
+	if q.Len() != count {
+		t.Fatalf("expected length %d after all operations, got %d", count, q.Len())
+	}
+
+	seen = make(map[string]bool)
+	for i := 0; i < count; i++ {
+		job, ok := q.Dequeue()
+		if !ok {
+			t.Fatalf("expected to dequeue a job, but got none")
+		}
+		seen[job.ID] = true
+	}
+
+	for i := count; i < 2*count; i++ {
+		if !seen[strconv.Itoa(i)] {
+			t.Fatalf("expected to see job with ID %d, but did not", i)
+		}
+	}
+
+	if q.Len() != 0 {
+		t.Fatalf("expected length 0 after all dequeues, got %d", q.Len())
+	}
 }
